@@ -20,7 +20,7 @@ dependencies {
     shadow 'com.google.oauth-client:google-oauth-client-jetty:1.37.0'
     shadow 'com.google.auth:google-auth-library-oauth2-http:1.30.1'
     shadow 'com.google.http-client:google-http-client-gson:1.45.3'
-    implementation configurations.shadow
+    
 }
 
 java {
