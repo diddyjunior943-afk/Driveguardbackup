@@ -16,11 +16,8 @@ dependencies {
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
-    shadow 'com.google.api-client:google-api-client:2.7.2'
-    shadow 'com.google.oauth-client:google-oauth-client-jetty:1.37.0'
-    shadow 'com.google.auth:google-auth-library-oauth2-http:1.30.1'
-    shadow 'com.google.http-client:google-http-client-gson:1.45.3'
-    shadow 'com.google.apis:google-api-services-drive:v3-rev20240914-2.0.0'
+    shadow 'software.amazon.awssdk:s3:2.60.4'
+    shadow 'software.amazon.awssdk:url-connection-client:2.60.4'
     
     
 }
