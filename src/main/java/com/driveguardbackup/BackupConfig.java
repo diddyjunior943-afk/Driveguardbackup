@@ -16,10 +16,11 @@ public class BackupConfig {
 
     public double backupIntervalHours = 24.0;
     public int maxBackupsToKeep = 3;
-    public String googleDriveFolderId = "YOUR_FOLDER_ID_HERE";
-    public String authType = "service_account";
-    public String credentialsFilePath = "config/driveguard-credentials.json";
-    public List<String> foldersToBackup = List.of("world", "config", "mods");
+    public String endpoint = "https://backblazeb2.com";
+    public String bucket = "YOUR_BUCKET_NAME";
+    public String accessKey = "PASTE_KEY_ID";
+    public String secretKey = "PASTE_APPLICATION_KEY";
+    public List<String> foldersToBackup = List.of("world", "config");
 
     public static BackupConfig load() {
         try {
@@ -41,4 +42,3 @@ public class BackupConfig {
         Files.writeString(CONFIG_PATH, GSON.toJson(this));
     }
 }
-
