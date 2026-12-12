@@ -1,19 +1,20 @@
 package com.driveguardbackup;
 
-import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
-import com.google.api.client.http.FileContent;
-import com.google.api.client.json.gson.GsonFactory;
-import com.google.api.services.drive.Drive;
-import com.google.api.services.drive.DriveScopes;
-import com.google.api.services.drive.model.File;
-import com.google.api.services.drive.model.FileList;
-import com.google.auth.http.HttpCredentialsAdapter;
-import com.google.auth.oauth2.GoogleCredentials;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Object;
 
-import java.io.InputStream;
-import java.nio.file.Files;
+import java.net.URI;
 import java.nio.file.Path;
-import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 public class GoogleDriveUploader {
@@ -23,46 +24,59 @@ public class GoogleDriveUploader {
         this.config = config;
     }
 
-    private Drive buildClient() throws Exception {
-        Path credPath = Path.of(config.credentialsFilePath);
-        try (InputStream in = Files.newInputStream(credPath)) {
-            GoogleCredentials creds = GoogleCredentials.fromStream(in)
-                .createScoped(Collections.singleton(DriveScopes.DRIVE));
-            return new Drive.Builder(
-                GoogleNetHttpTransport.newTrustedTransport(),
-                GsonFactory.getDefaultInstance(),
-                new HttpCredentialsAdapter(creds)
-            ).setApplicationName("DriveGuardBackup").build();
+    private String extractRegion(String endpoint) {
+        String host = URI.create(endpoint.trim()).getHost();
+        if (host != null && host.startsWith("s3.")) {
+            String[] parts = host.split("\\.");
+            if (parts.length >= 2) return parts[1];
         }
+        return "us-east-1";
     }
 
-    public void uploadAndPrune(Path zipPath) throws Exception {
-        Drive drive = buildClient();
-        File meta = new File();
-        meta.setName(zipPath.getFileName().toString());
-        meta.setParents(Collections.singletonList(config.googleDriveFolderId));
+    public void uploadAndPrune(Path zipPath) {
+        String endpoint = config.endpoint.trim();
+        AwsBasicCredentials creds = AwsBasicCredentials.create(
+            config.accessKey.trim(),
+            config.secretKey.trim()
+        );
 
-        FileContent media = new FileContent("application/zip", zipPath.toFile());
-        drive.files().create(meta, media)
-            .setSupportsAllDrives(true)
-            .setFields("id,name")
-            .execute();
+        try (S3Client s3 = S3Client.builder()
+            .endpointOverride(URI.create(endpoint))
+            .region(Region.of(extractRegion(endpoint)))
+            .credentialsProvider(StaticCredentialsProvider.create(creds))
+            .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
+            .httpClientBuilder(UrlConnectionHttpClient.builder())
+            .build()) {
 
-        String q = "'" + config.googleDriveFolderId + "' in parents and trashed = false and name contains 'backup-'";
-        FileList list = drive.files().list()
-            .setQ(q)
-            .setOrderBy("createdTime asc")
-            .setSupportsAllDrives(true)
-            .setIncludeItemsFromAllDrives(true)
-            .setFields("files(id,name,createdTime)")
-            .execute();
+            String key = zipPath.getFileName().toString();
+            s3.putObject(
+                PutObjectRequest.builder()
+                    .bucket(config.bucket.trim())
+                    .key(key)
+                    .contentType("application/zip")
+                    .build(),
+                RequestBody.fromFile(zipPath)
+            );
 
-        List<File> files = list.getFiles();
-        if (files == null) return;
-        int excess = files.size() - Math.max(1, config.maxBackupsToKeep);
-        for (int i = 0; i < excess; i++) {
-            drive.files().delete(files.get(i).getId()).setSupportsAllDrives(true).execute();
+            List<S3Object> backups = s3.listObjectsV2(
+                ListObjectsV2Request.builder()
+                    .bucket(config.bucket.trim())
+                    .prefix("backup-")
+                    .build()
+            ).contents().stream()
+                .filter(obj -> obj.key().endsWith(".zip"))
+                .sorted(Comparator.comparing(S3Object::key))
+                .toList();
+
+            int excess = backups.size() - Math.max(1, config.maxBackupsToKeep);
+            for (int i = 0; i < excess; i++) {
+                s3.deleteObject(
+                    DeleteObjectRequest.builder()
+                        .bucket(config.bucket.trim())
+                        .key(backups.get(i).key())
+                        .build()
+                );
+            }
         }
     }
-          }
-              
+}
